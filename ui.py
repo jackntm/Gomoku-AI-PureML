@@ -1,5 +1,5 @@
 """
-ui.py - Pygame UI for Gomoku (Cờ Caro)
+ui.py - Pygame UI for Gomoku
 """
 import pygame
 import sys
@@ -8,8 +8,8 @@ import threading
 import time
 from board import Board, BLACK, WHITE, EMPTY
 
-# ĐÃ IMPORT THÊM MLAgent Ở ĐÂY
-from agents import HumanAgent, MLAgent, MinimaxAgent, RandomAgent
+# ĐÃ IMPORT THÊM MLAgent và RandomAgent Ở ĐÂY
+from agents import HumanAgent, MLAgent, RandomAgent
 
 # ---------------------------------------------------------------------------
 # Constants & Colors
@@ -78,7 +78,6 @@ class Button:
         txt = font.render(self.label, True, BTN_TEXT)
         surf.blit(txt, txt.get_rect(center=self.rect.center))
 
-    # ĐÂY MỚI LÀ HÀM CHUẨN CỦA BUTTON NÈ (Không có chữ s)
     def handle_event(self, event) -> bool:
         if event.type == pygame.MOUSEMOTION:
             self._hovered = self.rect.collidepoint(event.pos)
@@ -92,16 +91,17 @@ class Button:
 class GomokuUI:
     def __init__(self):
         pygame.init()
-        pygame.display.set_caption("Cờ Caro – Gomoku AI (ML Version)")
+        pygame.display.set_caption("Gomoku AI (Pure ML Version)")
         self.screen = pygame.display.set_mode((WINDOW_W, WINDOW_H))
         self.clock = pygame.time.Clock()
         self._load_fonts()
         
         self.board = Board(BOARD_SIZE)
         self.mode = "human_vs_ai"
-        self.human_is_black = True
         
-        # KHAI BÁO BIẾN LEVEL Ở ĐÂY ĐỂ TRÁNH LỖI ATTRIBUTE ERROR
+        # Biến này dùng để xác định Nhân vật chính (Người hoặc ML) cầm quân Đen
+        self.human_is_black = False
+        
         self.black_level = 10
         self.white_level = 10
         
@@ -110,15 +110,13 @@ class GomokuUI:
         self.ai_move_result = None
         self.anim_stones: list[dict] = []
         self.win_cells: list[tuple[int,int]] = []
-        self.human_player = BLACK
-        self.agents = {}
-        
-        self._setup_agents()
-        
         self.current_player = BLACK
         self.game_over = False
-        self.status_msg = "Lượt đi: ●  (Đen)"
+        self.status_msg = "Turn: ● (Black)"
         self.move_count_display = 0
+        
+        self.agents = {}
+        self._setup_agents()
         self._build_ui()
 
     def _load_fonts(self):
@@ -131,51 +129,68 @@ class GomokuUI:
         self.font_coord  = pygame.font.SysFont("segoeui", 11)
 
     def _setup_agents(self):
-        # Đã import MLAgent ở đầu file ui.py chưa? Nhớ import nhé:
-        # from agents import HumanAgent, MinimaxAgent, RandomAgent, MLAgent
-
         if self.mode == "human_vs_ai":
             if self.human_is_black:
                 self.agents[BLACK] = HumanAgent(BLACK)
-                self.agents[WHITE] = MLAgent(WHITE) # Gọi não ML ra đánh
+                self.agents[WHITE] = MLAgent(WHITE, level=self.white_level)
             else:
-                self.agents[BLACK] = MLAgent(BLACK)
+                self.agents[BLACK] = MLAgent(BLACK, level=self.black_level)
                 self.agents[WHITE] = HumanAgent(WHITE)
-        elif self.mode == "ai_vs_ai":
-            self.agents[BLACK] = MLAgent(BLACK)
-            self.agents[WHITE] = MLAgent(WHITE)
-        else:  
+                
+        elif self.mode == "ai_vs_ai": # ML vs ML
+            self.agents[BLACK] = MLAgent(BLACK, level=self.black_level)
+            self.agents[WHITE] = MLAgent(WHITE, level=self.white_level)
+            
+        elif self.mode == "ml_vs_random": # ML vs Random Bot
+            if self.human_is_black: 
+                # ML cầm Đen, Random cầm Trắng
+                self.agents[BLACK] = MLAgent(BLACK, level=self.black_level)
+                self.agents[WHITE] = RandomAgent(WHITE)
+            else:
+                # Random cầm Đen, ML cầm Trắng
+                self.agents[BLACK] = RandomAgent(BLACK)
+                self.agents[WHITE] = MLAgent(WHITE, level=self.white_level)
+                
+        elif self.mode == "human_vs_human":  
             self.agents[BLACK] = HumanAgent(BLACK)
             self.agents[WHITE] = HumanAgent(WHITE)
 
     def _build_ui(self):
         px = BOARD_PX + 10
         self.buttons: list[Button] = []
-        modes = [("Người vs AI", "human_vs_ai"), ("AI vs AI", "ai_vs_ai"), ("Người vs Người", "human_vs_human")]
+        
+        # Đã cập nhật thành 4 nút Chế độ chơi
+        modes = [
+            ("Human vs AI", "human_vs_ai"), 
+            ("AI vs AI (ML)", "ai_vs_ai"), 
+            ("AI vs Random", "ml_vs_random"),
+            ("Human vs Human", "human_vs_human")
+        ]
         for i, (label, val) in enumerate(modes):
             btn = Button((px, 90 + i*34, PANEL_W - 20, 28), label, val, toggle=False, active=(val == self.mode))
             btn._mode_val = val
             self.buttons.append(btn)
-        self._mode_btns = self.buttons[:3]
+        self._mode_btns = self.buttons[:4] # Lấy 4 nút đầu tiên
 
+        # Khởi tạo nút Level (Tọa độ y sẽ được _draw_panel tự động tính toán lại cho chuẩn)
         for lvl in range(1, 11):
             col = (lvl - 1) % 5
             row = (lvl - 1) // 5
-            btn = Button((px + col*50, 230 + row*34, 44, 28), f"L{lvl}", lvl, active=(lvl == self.black_level))
+            btn = Button((px + col*50, 0, 44, 28), f"L{lvl}", lvl, active=(lvl == self.black_level))
             btn._side = "black"
             self.buttons.append(btn)
-        self._black_lvl_btns = self.buttons[3:13]
+        self._black_lvl_btns = self.buttons[4:14]
 
         for lvl in range(1, 11):
             col = (lvl - 1) % 5
             row = (lvl - 1) // 5
-            btn = Button((px + col*50, 340 + row*34, 44, 28), f"L{lvl}", lvl, active=(lvl == self.white_level))
+            btn = Button((px + col*50, 0, 44, 28), f"L{lvl}", lvl, active=(lvl == self.white_level))
             btn._side = "white"
             self.buttons.append(btn)
-        self._white_lvl_btns = self.buttons[13:23]
+        self._white_lvl_btns = self.buttons[14:24]
 
-        self.btn_new   = Button((px, WINDOW_H - 110, PANEL_W-20, 34), "Ván mới (N)", None)
-        self.btn_undo  = Button((px, WINDOW_H - 70,  PANEL_W-20, 34), "Hoàn tác (U)", None)
+        self.btn_new   = Button((px, WINDOW_H - 110, PANEL_W-20, 34), "New Game (N)", None)
+        self.btn_undo  = Button((px, WINDOW_H - 70,  PANEL_W-20, 34), "Undo Move (U)", None)
         self.buttons += [self.btn_new, self.btn_undo]
 
     def run(self):
@@ -194,16 +209,22 @@ class GomokuUI:
                 if event.key == pygame.K_n: self._new_game()
                 elif event.key == pygame.K_u: self._undo()
                 elif event.key == pygame.K_s:
-                    if self.mode == "human_vs_ai":
+                    if self.mode in ["human_vs_ai", "ml_vs_random"]:
                         self.human_is_black = not self.human_is_black
                         self._new_game()
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 self._handle_board_click(event.pos)
                 
-            # Lọc ra các nút được phép hiển thị và tương tác
             active_buttons = self._mode_btns + [self.btn_new, self.btn_undo]
-            show_black_lvl = (self.mode == "ai_vs_ai") or (self.mode == "human_vs_ai" and not self.human_is_black)
-            show_white_lvl = (self.mode == "ai_vs_ai") or (self.mode == "human_vs_ai" and self.human_is_black)
+            
+            # LOGIC QUYẾT ĐỊNH ẨN/HIỆN THANH LEVEL
+            show_black_lvl = (self.mode == "ai_vs_ai") or \
+                             (self.mode == "human_vs_ai" and not self.human_is_black) or \
+                             (self.mode == "ml_vs_random" and self.human_is_black)
+                             
+            show_white_lvl = (self.mode == "ai_vs_ai") or \
+                             (self.mode == "human_vs_ai" and self.human_is_black) or \
+                             (self.mode == "ml_vs_random" and not self.human_is_black)
             
             if show_black_lvl: active_buttons += self._black_lvl_btns
             if show_white_lvl: active_buttons += self._white_lvl_btns
@@ -246,18 +267,17 @@ class GomokuUI:
         self.move_count_display = self.board.move_count()
         if self.board.winner != EMPTY:
             self._find_win_cells(row, col, player)
-            name = "Đen ●" if player == BLACK else "Trắng ○"
-            self.status_msg = f"🎉 {name} thắng!"
+            name = "Black ●" if player == BLACK else "White ○"
+            self.status_msg = f"🎉 {name} wins!"
             self.game_over = True
-            self._auto_save_game()
         elif self.board.is_draw():
-            self.status_msg = "Hòa!"
+            self.status_msg = "Draw!"
             self.game_over = True
         else:
             self.current_player = WHITE if player == BLACK else BLACK
             sym = "●" if self.current_player == BLACK else "○"
-            side = "Đen" if self.current_player == BLACK else "Trắng"
-            self.status_msg = f"Lượt đi: {sym}  ({side})"
+            side = "Black" if self.current_player == BLACK else "White"
+            self.status_msg = f"Turn: {sym} ({side})"
 
     def _trigger_ai(self):
         if self.game_over or self.ai_thinking: return
@@ -265,11 +285,18 @@ class GomokuUI:
         if isinstance(agent, HumanAgent): return
         self.ai_thinking = True
         sym = "●" if self.current_player == BLACK else "○"
-        self.status_msg = f"AI đang suy nghĩ {sym}..."
+        
+        # Nếu là con Random Bot thì không in chữ "Thinking", chỉ in khi ML nghĩ
+        if isinstance(agent, RandomAgent):
+            self.status_msg = f"Random Bot is moving {sym}..."
+        else:
+            self.status_msg = f"AI is thinking {sym}..."
+            
         board_copy = self.board.copy()
         player = self.current_player
 
         def _worker():
+            time.sleep(0.4) # Slow-motion for observation
             move = agent.get_move(board_copy)
             self.ai_move_result = (move, player)
             self.ai_thinking = False
@@ -287,8 +314,8 @@ class GomokuUI:
         self.current_player = BLACK if self.board.move_count() % 2 == 0 else WHITE
         self.move_count_display = self.board.move_count()
         sym = "●" if self.current_player == BLACK else "○"
-        side = "Đen" if self.current_player == BLACK else "Trắng"
-        self.status_msg = f"Lượt đi: {sym}  ({side})"
+        side = "Black" if self.current_player == BLACK else "White"
+        self.status_msg = f"Turn: {sym} ({side})"
 
     def _new_game(self):
         if self.ai_thinking: return
@@ -299,7 +326,7 @@ class GomokuUI:
         self.anim_stones = []
         self.ai_move_result = None
         self.move_count_display = 0
-        self.status_msg = "Lượt đi: ●  (Đen)"
+        self.status_msg = "Turn: ● (Black)"
         self._setup_agents()
 
     def _find_win_cells(self, row, col, player):
@@ -410,7 +437,7 @@ class GomokuUI:
         pygame.draw.line(self.screen, PANEL_BORDER, (px, 0), (px, WINDOW_H), 2)
 
         x = px + 10; y = 15
-        title = self.font_title.render("🟤 Cờ Caro (ML Version)", True, ACCENT)
+        title = self.font_title.render("🟤 Gomoku AI (Pure ML)", True, ACCENT)
         self.screen.blit(title, (x, y)); y += 30
 
         sep = pygame.Surface((PANEL_W - 20, 1)); sep.fill(PANEL_BORDER)
@@ -420,25 +447,31 @@ class GomokuUI:
         status = self.font_status.render(self.status_msg, True, col)
         self.screen.blit(status, (x, y)); y += 22
 
-        moves_txt = self.font_info.render(f"Số nước: {self.move_count_display}", True, TEXT_SECONDARY)
+        moves_txt = self.font_info.render(f"Moves: {self.move_count_display}", True, TEXT_SECONDARY)
         self.screen.blit(moves_txt, (x, y)); y += 28
         self.screen.blit(sep, (x, y)); y += 10
 
-        mode_lbl = self.font_small.render("CHẾ ĐỘ CHƠI", True, ACCENT)
+        mode_lbl = self.font_small.render("GAME MODE", True, ACCENT)
         self.screen.blit(mode_lbl, (x, y)); y += 20
+        
+        # Vẽ 4 nút chế độ chơi
         for btn in self._mode_btns:
             btn.rect.topleft = (x, y)
             btn.draw(self.screen, self.font_btn)
             y += 34
+            
         y += 6
         self.screen.blit(sep, (x, y)); y += 10
-
-        # LOGIC ẨN/HIỆN BẢNG LEVEL
-        show_black_lvl = (self.mode == "ai_vs_ai") or (self.mode == "human_vs_ai" and not self.human_is_black)
-        show_white_lvl = (self.mode == "ai_vs_ai") or (self.mode == "human_vs_ai" and self.human_is_black)
+        show_black_lvl = (self.mode == "ai_vs_ai") or \
+                         (self.mode == "human_vs_ai" and not self.human_is_black) or \
+                         (self.mode == "ml_vs_random" and self.human_is_black)
+                         
+        show_white_lvl = (self.mode == "ai_vs_ai") or \
+                         (self.mode == "human_vs_ai" and self.human_is_black) or \
+                         (self.mode == "ml_vs_random" and not self.human_is_black)
 
         if show_black_lvl:
-            bl_lbl = self.font_small.render("●  ĐEN – LEVEL AI", True, TEXT_SECONDARY)
+            bl_lbl = self.font_small.render("● BLACK (ML Level)", True, TEXT_SECONDARY)
             self.screen.blit(bl_lbl, (x, y)); y += 18
             for i, btn in enumerate(self._black_lvl_btns):
                 col2 = (i % 5) * 50; row2 = (i // 5) * 34
@@ -447,7 +480,7 @@ class GomokuUI:
             y += 80
 
         if show_white_lvl:
-            wl_lbl = self.font_small.render("○  TRẮNG – LEVEL AI", True, TEXT_SECONDARY)
+            wl_lbl = self.font_small.render("○ WHITE (ML Level)", True, TEXT_SECONDARY)
             self.screen.blit(wl_lbl, (x, y)); y += 18
             for i, btn in enumerate(self._white_lvl_btns):
                 col2 = (i % 5) * 50; row2 = (i // 5) * 34
@@ -459,11 +492,16 @@ class GomokuUI:
         if self.ai_thinking:
             t = time.time()
             dots = "." * (int(t * 3) % 4)
-            think_txt = self.font_info.render(f"AI đang tính{dots}", True, ACCENT2)
+            # Tự động điều chỉnh chữ Tùy theo việc ai đang nghĩ
+            agent = self.agents.get(self.current_player)
+            if isinstance(agent, RandomAgent):
+                think_txt = self.font_info.render(f"Random Bot is moving{dots}", True, ACCENT2)
+            else:
+                think_txt = self.font_info.render(f"AI is thinking{dots}", True, ACCENT2)
             self.screen.blit(think_txt, (x, y))
         y += 25
 
-        ctrl_lbl = self.font_small.render("ĐIỀU KHIỂN", True, ACCENT)
+        ctrl_lbl = self.font_small.render("CONTROLS", True, ACCENT)
         self.screen.blit(ctrl_lbl, (x, y)); y += 18
         self.btn_new.rect.topleft = (x, y)
         self.btn_new.draw(self.screen, self.font_btn)
@@ -471,29 +509,8 @@ class GomokuUI:
         self.btn_undo.draw(self.screen, self.font_btn)
 
         leg_y = WINDOW_H - 30
-        leg = self.font_small.render("● Đen trước ○ Trắng sau [Phím S: Đổi phe]", True, TEXT_SECONDARY)
+        leg = self.font_small.render("● Black first ○ White second [Press S: Swap]", True, TEXT_SECONDARY)
         self.screen.blit(leg, (x, leg_y))
-    def _auto_save_game(self):
-        import os
-        import time
-        
-        # Tạo thư mục nếu chưa có
-        folder = "collected_data"
-        if not os.path.exists(folder):
-            os.makedirs(folder)
-            
-        # Tạo tên file theo thời gian và kết quả
-        timestamp = int(time.time())
-        winner_name = "Black" if self.board.winner == 1 else "White"
-        filename = f"{folder}/game_{timestamp}_{winner_name}.psq"
-        
-        with open(filename, "w") as f:
-            # Truy cập vào lịch sử nước đi từ đối tượng board
-            for move in self.board.move_history:
-                r, c, p = move
-                # Định dạng PSQ: x,y,time (x, y chạy từ 1-15)
-                f.write(f"{c+1},{r+1},0\n")
-        print(f"--- Đã tự động lưu ván đấu vào: {filename} ---")
 
 def launch():
     ui = GomokuUI()

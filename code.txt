@@ -1,1 +1,4 @@
 .\venv\Scripts\Activate.ps1
+
+python evaluate_ml.py
+python main.py

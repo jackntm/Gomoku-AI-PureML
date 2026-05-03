@@ -161,7 +161,7 @@ def train_specialized():
         model.load_state_dict(torch.load("gomoku_ml_model.pth", map_location=device))
         print("[+] Đã gọi hồn não bộ ResNet cũ lên để rèn tiếp!")
     else:
-        print("[!] Không thấy não cũ, sẽ học lại từ đầu (Hơi thiệt).")
+        print("[!] Không thấy não cũ, sẽ học lại từ đầu.")
 
     # FINE-TUNING: Learning rate siêu nhỏ để không quên bài cũ
     optimizer = optim.Adam(model.parameters(), lr=0.00005) 
