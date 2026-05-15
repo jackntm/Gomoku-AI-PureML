@@ -1,0 +1,9 @@
+# Môi trường ảo Python
+venv/
+__pycache__/
+*.pyc
+psq_data/
+*.psq
+collected_data/
+*.psq
+.DS_Store
